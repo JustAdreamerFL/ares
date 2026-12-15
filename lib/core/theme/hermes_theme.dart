@@ -368,6 +368,9 @@ ThemeData hermesTheme(
     colorScheme: scheme,
     brightness: brightness,
     useMaterial3: true,
+    // Fork patch: bundled CBDT emoji fallback (works on Linux even when the
+    // system emoji font is COLRv1-only, which Skia cannot render).
+    fontFamilyFallback: const ['NotoColorEmoji'],
   );
   final selectedSurface = Color.alphaBlend(
     tokens.accent.withValues(alpha: 0.18),

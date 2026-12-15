@@ -115,6 +115,12 @@ flutter:
           weight: 400
         - asset: assets/fonts/geist/GeistMono-Medium.ttf
           weight: 500
+    # Fork patch: CBDT color emoji font bundled so emoji render on Linux
+    # desktops whose system Noto Color Emoji is COLRv1-only (Fedora 43+),
+    # which Flutter's Skia renderer cannot draw.
+    - family: NotoColorEmoji
+      fonts:
+        - asset: assets/fonts/emoji/NotoColorEmoji.ttf
   assets:
     - assets/
     - assets/providers/
@@ -124,6 +130,7 @@ flutter:
     - LICENSE
     - assets/fonts/OFL.txt
     - assets/fonts/geist/OFL.txt
+    - assets/fonts/emoji/OFL.txt
     - third_party/embedded-push-notice.md
     - docs/phone-use-remote-setup.md
     - third_party/embedded-push-relink.md
