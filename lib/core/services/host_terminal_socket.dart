@@ -75,8 +75,15 @@ extension HostTerminalSocket on DashboardClient {
 }
 
 /// A workspace or host-terminal origin must be HTTPS, or plain HTTP only on
-/// loopback, with no credentials, query or fragment. Plain-HTTP LAN gateways
-/// cannot carry a host shell.
+/// loopback or over an encrypted tailnet, with no credentials, query or
+/// fragment. Plain-HTTP LAN gateways cannot carry a host shell.
+///
+/// Fork patch (JustAdreamerFL/ares): Tailscale runs over WireGuard, so the
+/// transport to a tailnet address is already encrypted end to end. Accept
+/// plain HTTP to `*.ts.net` MagicDNS names, to the CGNAT range
+/// 100.64.0.0/10 Tailscale assigns from, and to Tailscale ULA IPv6
+/// (`fd7a:115c:a1e0::/48`). This makes the gateway queue work over a plain
+/// tailnet HTTP address without a separate HTTPS endpoint.
 bool secureHostTerminalOrigin(String baseUrl) {
   final base = Uri.tryParse(baseUrl);
   if (base == null ||
@@ -86,8 +93,21 @@ bool secureHostTerminalOrigin(String baseUrl) {
     return false;
   }
   const loopback = {'127.0.0.1', '::1', 'localhost'};
-  return base.scheme == 'https' ||
-      (base.scheme == 'http' && loopback.contains(base.host));
+  if (base.scheme == 'https') return true;
+  if (base.scheme != 'http') return false;
+  if (loopback.contains(base.host)) return true;
+  final host = base.host.toLowerCase();
+  if (host.endsWith('.ts.net')) return true;
+  if (host.startsWith('fd7a:115c:a1e0:')) return true;
+  final octets = host.split('.');
+  if (octets.length == 4) {
+    final nums = octets.map(int.tryParse).toList();
+    if (nums[0] == 100) {
+      final second = nums[1];
+      if (second != null && second >= 64 && second <= 127) return true;
+    }
+  }
+  return false;
 }
 
 bool validHostTerminalId(String id) =>

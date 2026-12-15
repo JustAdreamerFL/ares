@@ -177,6 +177,24 @@ void main() {
     expect(secureHostTerminalOrigin('http://hermes.local:9119'), isFalse);
     expect(secureHostTerminalOrigin('https://u:p@hermes.example'), isFalse);
     expect(secureHostTerminalOrigin('https://hermes.example/?x=1'), isFalse);
+    // Fork patch: encrypted tailnet origins count as secure over plain HTTP.
+    expect(secureHostTerminalOrigin('http://100.82.128.51:9119'), isTrue);
+    expect(secureHostTerminalOrigin('http://100.64.0.1:9119'), isTrue);
+    expect(secureHostTerminalOrigin('http://100.127.255.255:9119'), isTrue);
+    expect(secureHostTerminalOrigin('http://100.63.0.1:9119'), isFalse);
+    expect(secureHostTerminalOrigin('http://100.128.0.1:9119'), isFalse);
+    expect(
+      secureHostTerminalOrigin(
+        'http://server-nucbox-g3-server.tail42d866.ts.net:9119',
+      ),
+      isTrue,
+    );
+    expect(secureHostTerminalOrigin('http://evilts.net:9119'), isFalse);
+    expect(secureHostTerminalOrigin('http://x.ts.net.evil.example'), isFalse);
+    expect(
+      secureHostTerminalOrigin('http://[fd7a:115c:a1e0::1]:9119'),
+      isTrue,
+    );
     expect(gateway.workspace.canOpenHostTerminal, isTrue);
   });
 }
