@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   sync:
@@ -45,20 +46,26 @@ jobs:
 
       - name: Resolve upstream release version
         id: ver
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          latest="$(gh api repos/rusty4444/ares/releases/latest --jq .tag_name)"
-          version="${latest#v}"
-          echo "upstream latest release: $latest (version $version)"
+          # Version comes from upstream's pubspec, never from the releases API:
+          # upstream also publishes oddly named tags that must not trigger builds.
+          version=$(git show upstream/main:pubspec.yaml | sed -nE 's/^version:[[:space:]]*([^+[:space:]]+)\+.*/\1/p' | head -1)
+          echo "upstream pubspec version: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # The release commit must be contained in upstream/main history.
-          git fetch upstream "$latest" || true
-          if git merge-base --is-ancestor "$latest" upstream/main 2>/dev/null; then
+          echo "contained=0" >> "$GITHUB_OUTPUT"
+          if ! echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::notice::Version '$version' is not a plain X.Y.Z release, skipping."
+            exit 0
+          fi
+          if ! git ls-remote --tags upstream "refs/tags/v${version}" | grep -q .; then
+            echo "::notice::Upstream tag v${version} does not exist yet, skipping."
+            exit 0
+          fi
+          git fetch upstream "refs/tags/v${version}:refs/tags/v${version}"
+          if git merge-base --is-ancestor "v${version}" upstream/main; then
             echo "contained=1" >> "$GITHUB_OUTPUT"
           else
-            echo "contained=0" >> "$GITHUB_OUTPUT"
-            echo "::notice::Upstream release $latest is not on main yet, skipping tag this run."
+            echo "::notice::Upstream tag v${version} is not on main yet, skipping."
           fi
 
       - name: Push merged main
