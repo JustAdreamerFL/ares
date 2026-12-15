@@ -1,0 +1,82 @@
+name: Sync upstream
+
+# Daily: merge rusty4444/ares main into this fork. When upstream publishes a
+# new release whose desktop tag does not exist here yet, tag it and dispatch
+# the Desktop Linux workflow. Merge conflicts fail the run loudly instead of
+# silently dropping either side.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/rusty4444/ares.git
+          git fetch upstream main
+
+      - name: Merge upstream main
+        id: merge
+        run: |
+          if git merge --no-edit upstream/main; then
+            echo "merged=1" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort || true
+            echo "::error::Merge conflict with upstream/main. Resolve manually in the fork, then rerun."
+            exit 1
+          fi
+
+      - name: Resolve upstream release version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api repos/rusty4444/ares/releases/latest --jq .tag_name)"
+          version="${latest#v}"
+          echo "upstream latest release: $latest (version $version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The release commit must be contained in upstream/main history.
+          git fetch upstream "$latest" || true
+          if git merge-base --is-ancestor "$latest" upstream/main 2>/dev/null; then
+            echo "contained=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "contained=0" >> "$GITHUB_OUTPUT"
+            echo "::notice::Upstream release $latest is not on main yet, skipping tag this run."
+          fi
+
+      - name: Push merged main
+        if: steps.merge.outputs.merged == '1'
+        run: git push origin main
+
+      - name: Tag and dispatch desktop build for new release
+        if: steps.merge.outputs.merged == '1' && steps.ver.outputs.contained == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          tag="desktop-v${VERSION}"
+          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
+            echo "Tag $tag already exists on fork, nothing to build."
+            exit 0
+          fi
+          git tag "$tag"
+          git push origin "$tag"
+          echo "Created $tag, dispatching Desktop Linux workflow."
+          gh workflow run desktop-linux.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$tag"
