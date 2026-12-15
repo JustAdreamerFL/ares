@@ -324,8 +324,13 @@ abstract final class NgType {
   static const family = 'Geist';
   static const mono = 'GeistMono';
 
+  // Fork patch: bundled CBDT emoji font, so emoji glyphs missing from Geist
+  // render in color on Linux (system COLRv1-only emoji fonts do not draw).
+  static const emojiFallback = <String>['NotoColorEmoji'];
+
   static const display = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 32,
     height: 35 / 32,
     fontWeight: FontWeight.w600,
@@ -333,6 +338,7 @@ abstract final class NgType {
   );
   static const title = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 22,
     height: 26 / 22,
     fontWeight: FontWeight.w600,
@@ -340,6 +346,7 @@ abstract final class NgType {
   );
   static const heading = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 16,
     height: 21 / 16,
     fontWeight: FontWeight.w600,
@@ -347,34 +354,40 @@ abstract final class NgType {
   );
   static const body = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 15,
     height: 1.5,
     letterSpacing: -0.075,
   );
   static const bodySmall = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 13.5,
     height: 19.5 / 13.5,
     letterSpacing: -0.07,
   );
   static const label = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 13,
     height: 17 / 13,
     fontWeight: FontWeight.w500,
   );
   static const caption = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 12,
     height: 16 / 12,
   );
   static const code = TextStyle(
     fontFamily: mono,
+    fontFamilyFallback: emojiFallback,
     fontSize: 12.5,
     height: 19.5 / 12.5,
   );
   static const eyebrow = TextStyle(
     fontFamily: family,
+    fontFamilyFallback: emojiFallback,
     fontSize: 11,
     height: 14 / 11,
     fontWeight: FontWeight.w600,

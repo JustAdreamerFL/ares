@@ -137,13 +137,23 @@ class HermesTypography {
   }
 
   TextTheme applyTo(TextTheme base, Color onSurface, Color muted) {
+    // Fork patch: keep the bundled CBDT emoji fallback on every ramp style.
+    // (ThemeData.fontFamilyFallback alone is lost here, because these
+    // copyWith styles replace the defaults wholesale.)
+    const fallback = ['NotoColorEmoji'];
     return base.copyWith(
-      headlineSmall: display.copyWith(color: onSurface),
-      titleLarge: title.copyWith(color: onSurface),
-      titleMedium: section.copyWith(color: onSurface),
-      bodyMedium: body.copyWith(color: onSurface),
-      bodySmall: body.copyWith(color: muted),
-      labelMedium: label.copyWith(color: muted),
+      headlineSmall:
+          display.copyWith(color: onSurface, fontFamilyFallback: fallback),
+      titleLarge:
+          title.copyWith(color: onSurface, fontFamilyFallback: fallback),
+      titleMedium:
+          section.copyWith(color: onSurface, fontFamilyFallback: fallback),
+      bodyMedium:
+          body.copyWith(color: onSurface, fontFamilyFallback: fallback),
+      bodySmall:
+          body.copyWith(color: muted, fontFamilyFallback: fallback),
+      labelMedium:
+          label.copyWith(color: muted, fontFamilyFallback: fallback),
     );
   }
 }
