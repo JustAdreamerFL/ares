@@ -1,0 +1,226 @@
+name: Desktop Linux
+
+# Builds Linux desktop bundles (x86_64 + ARM64) for this fork and publishes
+# them as GitHub release assets. Trigger by pushing a `desktop-v*` tag, or
+# manually with an existing tag name.
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build, e.g. desktop-v5.3.8'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  linux-x86_64:
+    name: Build Linux x86_64 (tarball + AppImage)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.pkg.outputs.version }}
+    env:
+      ARCH: x86_64
+      APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+      APPIMAGETOOL_SHA256: 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0'
+      RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+      RUNTIME_SHA256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          # The runner image preinstalls libunwind-14-dev, which conflicts with
+          # the libunwind-dev that libgstreamer1.0-dev depends on.
+          sudo apt-get remove -y libunwind-14-dev || true
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build \
+            pkg-config libunwind-dev libgtk-3-dev libsecret-1-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libx11-dev desktop-file-utils file
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+
+      - name: Build the release bundle
+        env:
+          # Newer clang flags a warning inside flutter_webrtc common code;
+          # upstream CI pins an older clang. Keep it a warning here too.
+          CXXFLAGS: '-Wno-error=unused-but-set-global'
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get --enforce-lockfile
+          flutter build linux --release --no-pub
+
+      - name: Package tarball and AppImage
+        id: pkg
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+)\+.*/\1/p' pubspec.yaml)
+          bundle=$(echo build/linux/*/release/bundle)
+          test -x "$bundle/ares"
+          ldd "$bundle/ares" | { ! grep 'not found'; }
+          mkdir -p dist
+          tar -C "$bundle" -czf "dist/ares-$version-linux-$ARCH.tar.gz" .
+
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/runtime-$ARCH" "$RUNTIME_URL"
+          printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$RUNNER_TEMP/appimagetool" \
+            "$RUNTIME_SHA256" "$RUNNER_TEMP/runtime-$ARCH" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+          appdir="$RUNNER_TEMP/Ares.AppDir"
+          mkdir -p "$appdir/usr/lib/ares"
+          cp -a "$bundle/." "$appdir/usr/lib/ares/"
+          cp linux/packaging/com.hermesagent.ares.desktop "$appdir/"
+          cp assets/icon/icon.png "$appdir/com.hermesagent.ares.png"
+          ln -s com.hermesagent.ares.png "$appdir/.DirIcon"
+          printf '%s\n' '#!/bin/sh' 'HERE="$(dirname "$(readlink -f "$0")")"' \
+            'exec "$HERE/usr/lib/ares/ares" "$@"' > "$appdir/AppRun"
+          chmod +x "$appdir/AppRun"
+          desktop-file-validate "$appdir/com.hermesagent.ares.desktop"
+          ARCH=$ARCH APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool" \
+            --no-appstream --runtime-file "$RUNNER_TEMP/runtime-$ARCH" \
+            "$appdir" "dist/Ares-$version-$ARCH.AppImage"
+
+          file "dist/Ares-$version-$ARCH.AppImage" | grep -q 'ELF 64-bit'
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ares-linux-x86_64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  linux-arm64:
+    name: Build Linux ARM64 (tarball + AppImage)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.pkg.outputs.version }}
+    env:
+      ARCH: aarch64
+      APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-aarch64.AppImage
+      APPIMAGETOOL_SHA256: 'f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158'
+      RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64
+      RUNTIME_SHA256: '00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build \
+            pkg-config libunwind-dev libgtk-3-dev libsecret-1-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libx11-dev desktop-file-utils file git curl
+
+      # There is no official ARM64 Linux host Flutter tarball, so bootstrap the
+      # SDK from the git tag (the tool then downloads the official
+      # dart-sdk-linux-arm64 and linux-arm64 engine artifacts itself).
+      - name: Bootstrap Flutter 3.44.0 (ARM64 host)
+        run: |
+          git clone --depth 1 --branch 3.44.0 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          flutter --version
+
+      - name: Build the release bundle
+        env:
+          CXXFLAGS: '-Wno-error=unused-but-set-global'
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get --enforce-lockfile
+          flutter build linux --release --no-pub
+
+      - name: Package tarball and AppImage
+        id: pkg
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+)\+.*/\1/p' pubspec.yaml)
+          bundle=$(echo build/linux/*/release/bundle)
+          test -x "$bundle/ares"
+          file "$bundle/ares" | grep -q 'ARM aarch64'
+          ldd "$bundle/ares" | { ! grep 'not found'; }
+          mkdir -p dist
+          tar -C "$bundle" -czf "dist/ares-$version-linux-arm64.tar.gz" .
+
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/runtime-$ARCH" "$RUNTIME_URL"
+          printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$RUNNER_TEMP/appimagetool" \
+            "$RUNTIME_SHA256" "$RUNNER_TEMP/runtime-$ARCH" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+          appdir="$RUNNER_TEMP/Ares.AppDir"
+          mkdir -p "$appdir/usr/lib/ares"
+          cp -a "$bundle/." "$appdir/usr/lib/ares/"
+          cp linux/packaging/com.hermesagent.ares.desktop "$appdir/"
+          cp assets/icon/icon.png "$appdir/com.hermesagent.ares.png"
+          ln -s com.hermesagent.ares.png "$appdir/.DirIcon"
+          printf '%s\n' '#!/bin/sh' 'HERE="$(dirname "$(readlink -f "$0")")"' \
+            'exec "$HERE/usr/lib/ares/ares" "$@"' > "$appdir/AppRun"
+          chmod +x "$appdir/AppRun"
+          desktop-file-validate "$appdir/com.hermesagent.ares.desktop"
+          ARCH=$ARCH APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool" \
+            --no-appstream --runtime-file "$RUNNER_TEMP/runtime-$ARCH" \
+            "$appdir" "dist/Ares-$version-$ARCH.AppImage"
+
+          file "dist/Ares-$version-$ARCH.AppImage" | grep -q 'ELF 64-bit'
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ares-linux-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish GitHub release
+    needs: [linux-x86_64, linux-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist-in
+          merge-multiple: true
+
+      - name: Collect assets and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp -a dist-in/. dist/
+          (cd dist && sha256sum ./* > SHA256SUMS-desktop-linux)
+          cat dist/SHA256SUMS-desktop-linux
+          ls -la dist
+
+      - name: Create release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Ares desktop Linux ${{ needs.linux-x86_64.outputs.version }}
+          body: |
+            Linux desktop builds of Ares (forked from rusty4444/ares), built by GitHub Actions.
+
+            Assets:
+            - `Ares-<version>-x86_64.AppImage` and `ares-<version>-linux-x86_64.tar.gz` for Intel/AMD PCs
+            - `Ares-<version>-aarch64.AppImage` and `ares-<version>-linux-arm64.tar.gz` for ARM64 machines (Asahi, Raspberry Pi, Snapdragon)
+            - `SHA256SUMS-desktop-linux` checksums for all assets
+
+            Includes the fork patch that allows the gateway queue over plain HTTP to an encrypted Tailscale tailnet address (WireGuard transport).
+          files: dist/*
