@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # SYNC_TOKEN needs Contents and Workflows write access; GITHUB_TOKEN
+          # cannot push changes to files under .github/workflows.
+          token: ${{ secrets.SYNC_TOKEN }}
           persist-credentials: true
 
       - name: Configure git identity
